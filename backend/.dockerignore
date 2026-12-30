@@ -1,3 +1,5 @@
+# Host utilities run from the checkout or via stdin.
+scripts/
 **/.env*
 **/*.pem
 **/*.key

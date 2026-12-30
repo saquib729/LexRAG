@@ -5,10 +5,10 @@
 From Ubuntu in WSL, with Docker and the two LexRAG databases running, use Python 3.11 or newer. Run the command from the project root.
 
 ~~~bash
-python3 scripts/backup.py
+python3 backend/scripts/backup.py
 ~~~
 
-Before starting, confirm the recovered volume names with the [startup checks](../README.md#existing-recovered-installation). The script removes only the temporary Qdrant snapshot and test resources it creates. Wait for **Verified backup**. The script makes a new dated folder in `LexRAG Backups` beside the project. It checks a complete PostgreSQL base backup and a full, single-node Qdrant snapshot by starting temporary copies. The temporary volumes are removed after testing. Folders ending in `.partial` have not passed all checks. Avoid indexing or editing chats during backup as the two services are captured separately.
+Before starting, confirm the recovered volume names with the [startup checks](local-development.md#existing-recovered-installation). The script removes only the temporary Qdrant snapshot and test resources it creates. Wait for **Verified backup**. The script makes a new dated folder in `LexRAG Backups` beside the project. It checks a complete PostgreSQL base backup and a full, single-node Qdrant snapshot by starting temporary copies. The temporary volumes are removed after testing. Folders ending in `.partial` have not passed all checks. Avoid indexing or editing chats during backup as the two services are captured separately.
 
 From within the complete dated folder, run the following in Ubuntu and expect five OK results. Keep a trusted copy of the checksum list separately.
 

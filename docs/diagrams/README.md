@@ -51,7 +51,7 @@ flowchart TD
     HTML["Statutory HTML"] --> Parse["Scrape · parse · merge"]
     Parse --> PG[("Sections + TOCs")]
     Parse --> Notes["Parsed source notes"]
-    PG --> Index["scripts/index_corpus.py"]
+    PG --> Index["index_corpus.py"]
     Notes --> Index
     Index --> Split["Section chunks and metadata"]
     Split --> Model["BGE-small + BM25"]

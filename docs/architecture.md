@@ -95,7 +95,7 @@ The executor can request Act resolution, a table of contents, an exact provision
 
 ![Ingestion](diagrams/ingestion.svg)
 
-The legacy batch entry point in [data_ingestion_pipeline.py](../backend/app/rag/data_ingestion_pipeline.py) includes a separate server embedder. Use [index_corpus.py](../scripts/index_corpus.py) for the recovered full index. It reads PostgreSQL plus parsed notes, chunks long provisions and uses the selected model pair. Keep older collections intact. Check new versions in isolation.
+The legacy batch entry point in [data_ingestion_pipeline.py](../backend/app/rag/data_ingestion_pipeline.py) includes a separate server embedder. Use [index_corpus.py](../backend/scripts/index_corpus.py) for the recovered full index. It reads PostgreSQL plus parsed notes, chunks long provisions and uses the selected model pair. Keep older collections intact. Check new versions in isolation.
 
 ## Retrieval evaluation path
 

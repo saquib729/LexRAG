@@ -11,7 +11,7 @@ import sys
 import tempfile
 import urllib.request
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 LABEL = "com.docker.compose.project="
 VOLUMES = {"models", "vectors", "pgdata", "caddy_data", "caddy_config"}
 
@@ -39,7 +39,7 @@ def exercise(tmp, tag, port, reuse):
         if run(["docker", "images", "-q", tag+"-"+name]):
             raise RuntimeError("Image name already in use")
 
-    config = (ROOT/".env.production.example").read_text()
+    config = (ROOT/"deploy/.env.production.example").read_text()
     for role in ("ADMIN", "OWNER", "APP"):
         config = config.replace(f"PG_{role}_PASSWORD=", f"PG_{role}_PASSWORD="+secrets.token_hex(32))
     config = config.replace("PREVIEW_PORT=18080", f"PREVIEW_PORT={port}")
@@ -50,9 +50,9 @@ def exercise(tmp, tag, port, reuse):
     env = {k: v for k, v in os.environ.items() if not k.startswith("COMPOSE_")}
     for line in config.splitlines():
         env.pop(line.split("=")[0], None)
-    base = ["docker", "compose", "--env-file", path, "-p", tag, "-f", "docker-compose.prod.yaml"]
-    preview = base+["-f", "docker-compose.preview.yaml"]
-    fixture = preview+["-f", "tests/production/fixtures.yaml"]
+    base = ["docker", "compose", "--env-file", path, "-p", tag, "-f", "deploy/docker-compose.prod.yaml"]
+    preview = base+["-f", "deploy/docker-compose.preview.yaml"]
+    fixture = preview+["-f", "deploy/tests/fixtures.yaml"]
     folder = reuse or tmp/"export"
 
     def dc(*args, stack=preview, stdin=None):
@@ -66,7 +66,7 @@ def exercise(tmp, tag, port, reuse):
         raise RuntimeError("Unsafe preview configuration")
     try:
         def data(action):
-            return run([sys.executable, "-B", "scripts/production_data.py", action, folder, "--project", tag])
+            return run([sys.executable, "-B", "backend/scripts/production_data.py", action, folder, "--project", tag])
 
         if not reuse:
             print("Exporting allowlisted corpus from the local databases", flush=True)

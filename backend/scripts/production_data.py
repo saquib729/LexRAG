@@ -14,7 +14,7 @@ from uuid import UUID
 
 import backup
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 TABLES = {
     "acts": ("act_code,act_name,created_at,updated_at", "act_code", 0),
     "sections": ("act,section_id,section_content,section_number,section_title,chapter_number,"

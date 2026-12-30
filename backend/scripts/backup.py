@@ -81,8 +81,9 @@ def snapshot(url, path):
 
 
 def backup():
-    if not (HERE.parent / "docker-compose.override.yaml").is_file():
-        raise SystemExit("Run the project copy of scripts/backup.py to create a backup.")
+    project = HERE.parent.parent
+    if not (project / "docker-compose.override.yaml").is_file():
+        raise SystemExit("Run the project copy of backend/scripts/backup.py to create a backup.")
     images = {}
     for service, volume in VOLUMES.items():
         mounts = json.loads(inspect(service, "{{json .Mounts}}"))
@@ -90,7 +91,7 @@ def backup():
             raise SystemExit(f"{service} is not using {volume}. Check the running project.")
         images[service] = image_for(service)
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d_%H%M%S_UTC")
-    root = HERE.parent.parent / "LexRAG Backups"
+    root = project.parent / "LexRAG Backups"
     folder = root / (stamp + ".partial")
     folder.mkdir(mode=0o700, parents=True)
     print("Backing up PostgreSQL ...", flush=True)
@@ -111,7 +112,7 @@ def backup():
     (folder / "images.yaml").write_text("services:\n" + "".join(
         f"  {service}:\n    image: {image}\n" for service, image in images.items()))
     shutil.copyfile(__file__, folder / "restore.py")
-    shutil.copyfile(HERE.parent / "docs" / "database-backup.md", folder / "READ-ME.md")
+    shutil.copyfile(project / "docs" / "database-backup.md", folder / "READ-ME.md")
     (folder / "SHA256SUMS").write_text("".join(f"{digest(folder / f)}  {f}\n" for f in FILES))
     restore(folder, test=True)
     destination = root / stamp

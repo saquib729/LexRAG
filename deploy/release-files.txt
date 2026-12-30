@@ -1,8 +1,8 @@
 LICENSE
 NOTICE.md
-.env.production.example
-docker-compose.prod.yaml
-docker-compose.preview.yaml
+deploy/.env.production.example
+deploy/docker-compose.prod.yaml
+deploy/docker-compose.preview.yaml
 deploy/release-files.txt
 deploy/01-init.sql
 deploy/caddy/Caddyfile
@@ -10,8 +10,8 @@ deploy/caddy/Caddyfile.preview
 deploy/caddy/globals
 deploy/caddy/probe
 deploy/caddy/site
-scripts/backup.py
-scripts/production_data.py
+backend/scripts/backup.py
+backend/scripts/production_data.py
 backend/Dockerfile
 backend/.dockerignore
 backend/constraints-docker.txt

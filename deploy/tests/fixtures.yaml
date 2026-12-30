@@ -1,4 +1,4 @@
-# Only appended by scripts/test_production.py on a fresh offline preview.
+# Only appended by deploy/tests/test_production.py on a fresh offline preview.
 services:
   backend:
     entrypoint: ["uvicorn", "fixtures:app", "--host", "0.0.0.0", "--port", "9000", "--no-access-log"]
@@ -12,4 +12,4 @@ services:
       AI_DAILY_LIMIT: "5"
       REQUESTS_PER_MINUTE: "32"
     volumes:
-      - ./tests/production:/probe:ro
+      - ./tests:/probe:ro

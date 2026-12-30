@@ -23,7 +23,7 @@ The four-service configuration has been tested locally on Linux amd64 under WSL2
 
 CPU limits are individual ceilings. The host still shares just two OCPUs. Serving processes restart unless manually stopped. The API gets 50 seconds to drain within a 60-second shutdown window. Other services get 45 seconds. A failed health probe alone does not restart a running container. Monitor health separately.
 
-Keep the [production file](../docker-compose.prod.yaml) and the [preview overlay](../docker-compose.preview.yaml) separate from the existing development files. Always specify the files, private environment file and project name explicitly. Never merge the development override into the release. The development addresses remain `http://localhost:5173` and `http://localhost:9000/docs`.
+Keep the [production file](../deploy/docker-compose.prod.yaml) and the [preview overlay](../deploy/docker-compose.preview.yaml) separate from the existing development files. Always specify the files, private environment file and project name explicitly. Never merge the development override into the release. The development addresses remain `http://localhost:5173` and `http://localhost:9000/docs`.
 
 ## 1. Local preview in WSL
 
@@ -34,7 +34,7 @@ bundle="$HOME/lexrag-approved/corpus"
 (cd "$bundle" && sha256sum -c SHA256SUMS)
 ~~~
 
-Stop on any mismatch. Continue with the preview function and commands in order. The schema jobs run migrations and seed the model volume from `models.tar`. The import copies three PostgreSQL tables and two Qdrant collections and checks the result. Keep the bundle outside the checkout. Without this bundle or a matching authorized source installation, use [the browser tests](../README.md#tests-and-evaluation).
+Stop on any mismatch. Continue with the preview function and commands in order. The schema jobs run migrations and seed the model volume from `models.tar`. The import copies three PostgreSQL tables and two Qdrant collections and checks the result. Keep the bundle outside the checkout. Without this bundle or a matching authorized source installation, use [the browser tests](local-development.md#testing).
 
 **Maintainers preparing a bundle.** The source checks below apply only to an existing installation. Export only after confirming permission to transfer both the corpus and models. Keep the full database backup private.
 
@@ -54,7 +54,7 @@ docker start postgres qdrant
 docker inspect postgres --format '{{.State.Health.Status}}'
 python3 -B - <<'PY'
 import sys
-sys.path.insert(0, "scripts")
+sys.path.insert(0, "backend/scripts")
 import backup
 print(backup.collections(backup.qdrant_url("qdrant")))
 PY
@@ -77,14 +77,14 @@ printf 'Preview directory %s\nProject %s\n' "$work" "$project"
 python3 - "$cfg" <<'PY'
 import secrets, sys
 from pathlib import Path
-s = Path(".env.production.example").read_text()
+s = Path("deploy/.env.production.example").read_text()
 for role in ("ADMIN", "OWNER", "APP"):
     name = f"PG_{role}_PASSWORD="
     s = s.replace(name, name + secrets.token_hex(32))
 with open(sys.argv[1], "x") as f:
     f.write(s)
 PY
-python3 -B scripts/production_data.py export "$bundle"
+python3 -B backend/scripts/production_data.py export "$bundle"
 ```
 
 Record the directory and project name privately. Environment variables exported by the shell can take precedence over the file. Start with a clean shell and use the following function to remove inherited values for this command only. It also works with the private VM preview in section 6.
@@ -95,15 +95,15 @@ preview() (
   while IFS='=' read -r key value; do
     if [[ $key =~ ^[A-Z][A-Z0-9_]*$ ]]; then unset "$key"; fi
   done < "$cfg"
-  docker compose --env-file "$cfg" -p "$project" -f docker-compose.prod.yaml \
-    -f docker-compose.preview.yaml "$@"
+  docker compose --env-file "$cfg" -p "$project" -f deploy/docker-compose.prod.yaml \
+    -f deploy/docker-compose.preview.yaml "$@"
 )
 preview --profile maintenance config --quiet
 preview build backend schema edge
 preview up -d --wait --wait-timeout 180 postgres qdrant
 preview run -T --no-deps schema </dev/null
 preview run -T --no-deps schema --seed < "$bundle/models.tar"
-python3 -B scripts/production_data.py import "$bundle" --project "$project"
+python3 -B backend/scripts/production_data.py import "$bundle" --project "$project"
 preview up -d --no-build --wait --wait-timeout 180
 preview ps
 curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18080/
@@ -116,7 +116,7 @@ Stop with `preview stop`. Later restore the variables and function in Bash and u
 
 ### Optional automated integration exercise
 
-From the project root in WSL, `python3 -B scripts/test_production.py --port 18472` creates its own isolated project, uses simulated JWT identities and Gemini output, and tests real retrieval and streaming through Caddy. It removes its own temporary project, files, test images and volumes on exit. Run it only when that automatic cleanup is permitted. To reuse a trusted export, add `--export "$bundle"`. This script is excluded from the release archive. An internet connection may be needed to build images. The fixture API has no internet access.
+From the project root in WSL, `python3 -B deploy/tests/test_production.py --port 18472` creates its own isolated project, uses simulated JWT identities and Gemini output, and tests real retrieval and streaming through Caddy. It removes its own temporary project, files, test images and volumes on exit. Run it only when that automatic cleanup is permitted. To reuse a trusted export, add `--export "$bundle"`. This script is excluded from the release archive. An internet connection may be needed to build images. The fixture API has no internet access.
 
 For the existing browser regression tests run these in PowerShell from `frontend` with the respective Playwright browsers already available.
 
@@ -132,7 +132,7 @@ Use `PLAYWRIGHT_BROWSERS_PATH` if WebKit is installed outside the default locati
 
 ## 2. Configuration reference
 
-Use the [example](../.env.production.example) and the secure generation block in section 1 to make a new file outside the release directory, setting `cfg` to a previously unused path. Edit it privately on the host, use `chmod 600 "$cfg"` and keep an encrypted copy. Never use the development environment file on a server.
+Use the [example](../deploy/.env.production.example) and the secure generation block in section 1 to make a new file outside the release directory, setting `cfg` to a previously unused path. Edit it privately on the host, use `chmod 600 "$cfg"` and keep an encrypted copy. Never use the development environment file on a server.
 
 | Variable | Value to supply and effect |
 | --- | --- |
@@ -157,7 +157,7 @@ Use the [example](../.env.production.example) and the secure generation block in
 | `DB_POOL_SIZE`, `EMBEDDING_THREADS` | Two idle connections per SQLAlchemy engine and two ONNX threads. Keep a single worker for cancellation and process-local limits. |
 | `LOG_SIZE`, `LOG_FILES` | Docker JSON log rotation defaults to `10m` and three files per service. Protect logs and keep access logging disabled. |
 
-The [production definition](../docker-compose.prod.yaml) supplies the remaining settings directly.
+The [production definition](../deploy/docker-compose.prod.yaml) supplies the remaining settings directly.
 
 - `ENVIRONMENT=production` disables documentation endpoints and enables limits. `APP_ORIGIN` is the HTTPS origin in production or the loopback HTTP origin in preview. No cross-origin browser grants. `VITE_API_URL` is empty. `VITE_RELEASE_MODE`, `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` become public JavaScript during the build. Rebuild the edge and recreate the API when changing project or mode.
 - `POSTGRES_USER` and `POSTGRES_PASSWORD` depend on the service. `POSTGRES_DB_MAIN`, `POSTGRES_DB_USERS` and `POSTGRES_DB_CORPUS` are `lexrag_main`, `lexrag_users` and `lexrag_corpus`. `DATABASE_URL_MAIN`, `DATABASE_URL_USERS` and `DATABASE_URL_CORPUS` are built per role using `postgresql+psycopg` at `postgres:5432`. The initialization SQL receives `OWNER_PASSWORD` and `APP_PASSWORD`. Editing the file alone cannot rotate an existing database password.
@@ -246,7 +246,7 @@ The helper scripts invoke `docker` directly on the Linux host. Use a trusted Doc
 From the project root on the source host, use the verified databases from section 1. Stop indexing and legal corpus changes. Normal account data is excluded. The export reads different stores sequentially, so they must represent the same corpus version.
 
 - The [transfer list](../deploy/release-files.txt) names 95 individual release files, including both Docker contexts, Caddy, schema definitions, the example file and the two Python migration modules. Review it for new imports or migrations on each update. Keep the working configuration, private records, tests, evaluation datasets, full backups, source rollbacks and private keys off the VM.
-- [production_data.py](../scripts/production_data.py) uses [PostgreSQL COPY](https://www.postgresql.org/docs/17/sql-copy.html) in UTF-8 CSV with explicit columns. Expected rows are 7,958 sections, 7,958 TOCs and zero in the separate `acts` table. The 42 Act codes come from the sections and active Act registry. Schema and initial checkpoint metadata are generated on the destination.
+- [production_data.py](../backend/scripts/production_data.py) uses [PostgreSQL COPY](https://www.postgresql.org/docs/17/sql-copy.html) in UTF-8 CSV with explicit columns. Expected rows are 7,958 sections, 7,958 TOCs and zero in the separate `acts` table. The 42 Act codes come from the sections and active Act registry. Schema and initial checkpoint metadata are generated on the destination.
 - Only the two active Qdrant collections travel. Existing UUIDs, allowlisted legal payloads, named dense vectors, sparse indices and values, and model/build metadata are carried as logical records. Target verification compares every row, point and payload. Sparse values must match exactly. Dense values allow a 0.000001 absolute difference per component for cosine normalization. No embedding is regenerated.
 - The [model manifest](../backend/app/db/model_cache.sha256) pins 47 files. The exported tar contains only those files. The destination refuses unexpected paths and checksum changes.
 - These logical formats avoid raw amd64 database storage. The same process passed on amd64. A native ARM64 restore, model warmup and retrieval are still required. Legacy collections, local profiles, messages, passwords, hosted sessions, checkpoint history and API credentials do not belong in a clean launch.
@@ -257,7 +257,7 @@ Create a fresh private transfer directory. This example exports a new corpus. To
 set -euo pipefail
 umask 077
 stage=$(mktemp -d "$HOME/lexrag-transfer-XXXXXXXX")
-python3 -B scripts/production_data.py export "$stage/corpus"
+python3 -B backend/scripts/production_data.py export "$stage/corpus"
 python3 - <<'PY'
 from pathlib import Path
 root = Path.cwd()
@@ -267,8 +267,8 @@ for item in files:
     path = Path(item)
     assert not path.is_absolute() and ".." not in path.parts
     assert path.is_file() and path.resolve() == root / path
-    assert not any(part.startswith(".env") for part in path.parts) or item == ".env.production.example"
-    assert path.parts[0] in {"LICENSE", "NOTICE.md", "backend", "frontend", "scripts", "deploy", "docker-compose.prod.yaml", "docker-compose.preview.yaml", ".env.production.example"}
+    assert not any(part.startswith(".env") for part in path.parts) or item == "deploy/.env.production.example"
+    assert path.parts[0] in {"LICENSE", "NOTICE.md", "backend", "frontend", "deploy"}
 PY
 tar -czf "$stage/source.tar.gz" --no-recursion --verbatim-files-from -T deploy/release-files.txt
 (cd "$stage/corpus" && sha256sum -c SHA256SUMS)
@@ -317,7 +317,7 @@ preview run -T --no-deps --entrypoint caddy edge validate --config /etc/caddy/Ca
 preview up -d --wait --wait-timeout 180 postgres qdrant
 preview run -T --no-deps schema </dev/null
 preview run -T --no-deps schema --seed < "$bundle/models.tar"
-python3 -B scripts/production_data.py import "$bundle" --project "$project"
+python3 -B backend/scripts/production_data.py import "$bundle" --project "$project"
 preview up -d --no-build --wait --wait-timeout 180
 preview ps
 preview exec -T backend python -m pip check
@@ -325,7 +325,7 @@ preview exec -T backend python -c 'import platform,onnxruntime; print(platform.m
 preview exec -T backend python -c 'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:9000/ready",timeout=8).status)'
 ```
 
-Import verifies new private tables are empty before and after copying the corpus. A repeated import is refused. For later read-only verification run `python3 -B scripts/production_data.py verify "$bundle" --project "$project"`. An interrupted import is not transactional across services. Keep the partial project isolated and use new empty storage for a controlled retry. Never replace live collections, run the indexer or point the local recovery script at the VM.
+Import verifies new private tables are empty before and after copying the corpus. A repeated import is refused. For later read-only verification run `python3 -B backend/scripts/production_data.py verify "$bundle" --project "$project"`. An interrupted import is not transactional across services. Keep the partial project isolated and use new empty storage for a controlled retry. Never replace live collections, run the indexer or point the local recovery script at the VM.
 
 Confirm real CPU inference and hybrid retrieval privately on the target with a public sample. This reads the cache and Qdrant directly without using an account, creating a chat or contacting Gemini.
 
@@ -371,7 +371,7 @@ prod() (
   while IFS='=' read -r key value; do
     if [[ $key =~ ^[A-Z][A-Z0-9_]*$ ]]; then unset "$key"; fi
   done < "$cfg"
-  docker compose --env-file "$cfg" -p "$project" -f docker-compose.prod.yaml "$@"
+  docker compose --env-file "$cfg" -p "$project" -f deploy/docker-compose.prod.yaml "$@"
 )
 prod --profile maintenance config --quiet
 prod build backend schema edge
@@ -428,7 +428,7 @@ save=$(mktemp -d "$HOME/lexrag-backup-XXXXXXXX")
 printf 'Backup directory %s\n' "$save"
 prod stop edge
 prod stop backend
-python3 -B scripts/production_data.py verify "$bundle" --project "$project"
+python3 -B backend/scripts/production_data.py verify "$bundle" --project "$project"
 prod exec -T postgres pg_dump -U postgres -Fc --data-only --no-owner --no-acl \
   -t public.users_meta -t public.chat_sessions -t public.chat_messages -t public.ai_usage \
   lexrag_users > "$save/users.dump"
@@ -458,7 +458,7 @@ preview exec -T postgres pg_restore -U postgres -d lexrag_users --data-only \
   --single-transaction --exit-on-error --no-owner --no-acl < "$save/users.dump"
 preview exec -T postgres pg_restore -U postgres -d lexrag_main --data-only \
   --single-transaction --exit-on-error --no-owner --no-acl < "$save/main.dump"
-python3 -B scripts/production_data.py verify "$bundle" --project "$project"
+python3 -B backend/scripts/production_data.py verify "$bundle" --project "$project"
 ```
 
 4. If a restore fails, keep the partial target isolated. Start over with fresh storage. Compare row counts, versions, thread continuity, deletion, grants and daily limits before accepting writes. Validate auth and old-session ownership privately. Test backup recovery and a restart. Keep the previous host offline during a switch.
