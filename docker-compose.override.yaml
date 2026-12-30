@@ -1,0 +1,19 @@
+# Reuse the recovered volumes. Fail explicitly if either is missing.
+name: lexrag
+services:
+  backend:
+    environment:
+      # These collections were built together with the 384-dimensional CPU model.
+      QDRANT_CORPUS_COLLECTION_NAME: legal_docs_full_v1
+      QDRANT_ACTS_COLLECTION_NAME: legal_acts_full_v1
+      QDRANT_CORPUS_DENSE_VECTOR: dense
+      DENSE_MODEL_NAME: BAAI/bge-small-en-v1.5
+      SPARSE_MODEL_NAME: Qdrant/bm25
+
+volumes:
+  postgres_data:
+    external: true
+    name: lexrag_e_recovered_postgres
+  qdrant_data:
+    external: true
+    name: lexrag_e_recovered_qdrant

@@ -1,0 +1,15 @@
+# Only appended by scripts/test_production.py on a fresh offline preview.
+services:
+  backend:
+    entrypoint: ["uvicorn", "fixtures:app", "--host", "0.0.0.0", "--port", "9000", "--no-access-log"]
+    environment:
+      PYTHONPATH: /probe:/app
+      SUPABASE_URL: https://preview.supabase.co
+      GEMINI_API_KEY: offline-placeholder
+      AI_CONCURRENT: "1"
+      AI_PER_USER_MINUTE: "4"
+      AI_GLOBAL_MINUTE: "5"
+      AI_DAILY_LIMIT: "5"
+      REQUESTS_PER_MINUTE: "32"
+    volumes:
+      - ./tests/production:/probe:ro

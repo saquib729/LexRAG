@@ -1,0 +1,11 @@
+-r requirements-runtime.txt
+
+# Additional development, ingestion and evaluation dependencies.
+langchain==1.4.7
+langchain-google-vertexai==3.2.5
+langchain-community==0.3.31
+asyncpg==0.32.0
+psycopg2-binary==2.9.13
+beautifulsoup4
+lxml
+requests

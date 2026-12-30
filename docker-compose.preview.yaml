@@ -1,0 +1,15 @@
+# Use with docker-compose.prod.yaml and a unique preview project name.
+name: lexrag-preview
+services:
+  backend:
+    environment:
+      APP_ORIGIN: http://127.0.0.1:${PREVIEW_PORT:-18080}
+    networks: !override [offline, sql, vectors]
+  edge:
+    ports: !override
+      - "127.0.0.1:${PREVIEW_PORT:-18080}:8080"
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile.preview", "--adapter", "caddyfile"]
+    networks: !override [offline, preview_host]
+networks:
+  offline: {internal: true}
+  preview_host:

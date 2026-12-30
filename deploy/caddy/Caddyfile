@@ -1,0 +1,10 @@
+{
+    import globals
+}
+
+https://{$PUBLIC_DOMAIN} {
+    header Strict-Transport-Security "max-age=31536000"
+    import site
+}
+
+import probe

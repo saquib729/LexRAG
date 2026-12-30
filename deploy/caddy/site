@@ -1,0 +1,39 @@
+root * /srv
+header {
+    -Server
+    X-Content-Type-Options nosniff
+    X-Frame-Options DENY
+    Referrer-Policy no-referrer
+    Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+    Content-Security-Policy "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' {$SUPABASE_URL}"
+}
+request_body {
+    max_size 32KiB
+}
+
+@private path /docs /docs/* /redoc /redoc/* /openapi.json /ready /health /.env /.git/*
+@api path /users /users/* /sessions /sessions/* /agent /agent/*
+handle @private {
+    respond 404
+}
+handle @api {
+    header >Cache-Control "private, no-store"
+    reverse_proxy backend:9000 {
+        # Caddy immediately flushes text/event-stream. Keep disconnect cancellation.
+        transport http {
+            dial_timeout 5s
+            response_header_timeout 60s
+        }
+    }
+}
+handle /assets/* {
+    header Cache-Control "public, max-age=31536000, immutable"
+    encode zstd gzip
+    file_server
+}
+handle {
+    header Cache-Control "no-store"
+    try_files {path} /index.html
+    encode zstd gzip
+    file_server
+}

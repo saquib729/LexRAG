@@ -1,0 +1,11 @@
+Legacy direct retrieval record
+
+The hybrid retriever writes a JSON array. Each object contains five fields.
+
+question             Input question
+retrieved_sections   Ranked section identifiers from the index
+retrieved_context    Retrieved passage texts
+referenced_sections  Expected section identifiers in the labelled question set
+referenced_context   Reference text for context evaluation
+
+The offline everyday-question benchmark uses a separate TSV file and rank arrays.

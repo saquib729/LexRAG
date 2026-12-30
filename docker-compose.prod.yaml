@@ -1,0 +1,194 @@
+# Always select this file explicitly. No development Compose files are needed.
+name: lexrag-prod
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "${LOG_SIZE:-10m}"
+    max-file: "${LOG_FILES:-3}"
+
+x-service: &service
+  restart: unless-stopped
+  logging: *logging
+  security_opt: [no-new-privileges:true]
+  stop_grace_period: 45s
+
+x-api-build: &api-build
+  context: ./backend
+  target: runtime
+  args:
+    PYTHON_IMAGE: python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
+
+x-db: &db
+  ENVIRONMENT: production
+  POSTGRES_DB_MAIN: lexrag_main
+  POSTGRES_DB_USERS: lexrag_users
+  POSTGRES_DB_CORPUS: lexrag_corpus
+  QDRANT_URL: http://qdrant:6333
+
+services:
+  postgres:
+    <<: *service
+    image: postgres:17.12@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${PG_ADMIN_PASSWORD:?Set a new administrator password}
+      OWNER_PASSWORD: ${PG_OWNER_PASSWORD:?Set a new schema password}
+      APP_PASSWORD: ${PG_APP_PASSWORD:?Set a new runtime password}
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+    command: ["postgres", "-c", "log_statement=none", "-c", "log_min_error_statement=panic", "-c", "log_parameter_max_length_on_error=0"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/01-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    networks: [sql]
+    mem_limit: 2g
+    cpus: 1.0
+    shm_size: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d lexrag_main && psql -U postgres -d lexrag_users -Atqc 'SELECT 1'"]
+      interval: 10s
+      start_period: 30s
+      timeout: 5s
+      retries: 6
+
+  qdrant:
+    <<: *service
+    image: qdrant/qdrant:v1.20.3@sha256:688a2aad51c5d5321b475f797ba54d706c712988b80a20d4a56bc70b321f3649
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+      QDRANT__LOG_LEVEL: WARN
+    networks: [vectors]
+    volumes:
+      - vectors:/qdrant/storage
+    mem_limit: 3g
+    cpus: 1.25
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/6333; printf 'GET /readyz HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3; read -r line <&3; [[ $$line == *' 200 '* ]]"]
+      interval: 10s
+      timeout: 5s
+      retries: 9
+      start_period: 45s
+
+  # One-off migration job. Its owner credentials never enter the serving image.
+  schema:
+    profiles: [maintenance]
+    build: *api-build
+    entrypoint: ["python", "-m", "app.db.production_schema"]
+    restart: "no"
+    logging: *logging
+    networks: [sql]
+    volumes:
+      - models:/models
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment:
+      <<: *db
+      POSTGRES_USER: lexrag_owner
+      POSTGRES_PASSWORD: ${PG_OWNER_PASSWORD}
+      DATABASE_URL_MAIN: postgresql+psycopg://lexrag_owner:${PG_OWNER_PASSWORD}@postgres:5432/lexrag_main
+      DATABASE_URL_CORPUS: postgresql+psycopg://lexrag_owner:${PG_OWNER_PASSWORD}@postgres:5432/lexrag_corpus
+      DATABASE_URL_USERS: postgresql+psycopg://lexrag_owner:${PG_OWNER_PASSWORD}@postgres:5432/lexrag_users
+      GEMINI_API_KEY: unused
+
+  backend:
+    <<: *service
+    build: *api-build
+    # Schema work is done offline with the owner role.
+    entrypoint: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "9000", "--workers", "1", "--no-access-log", "--no-proxy-headers", "--timeout-graceful-shutdown", "50"]
+    stop_grace_period: 60s
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=128m"]
+    cap_drop: [ALL]
+    environment:
+      <<: *db
+      HOME: /tmp
+      POSTGRES_USER: lexrag_app
+      POSTGRES_PASSWORD: ${PG_APP_PASSWORD}
+      DATABASE_URL_MAIN: postgresql+psycopg://lexrag_app:${PG_APP_PASSWORD}@postgres:5432/lexrag_main
+      DATABASE_URL_CORPUS: postgresql+psycopg://lexrag_app:${PG_APP_PASSWORD}@postgres:5432/lexrag_corpus
+      DATABASE_URL_USERS: postgresql+psycopg://lexrag_app:${PG_APP_PASSWORD}@postgres:5432/lexrag_users
+      SUPABASE_URL: ${SUPABASE_URL:?Set the dedicated Supabase project URL}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?Set the server-only provider credential}
+      APP_ORIGIN: https://${PUBLIC_DOMAIN:?Set the hostname}
+      RELEASE_MODE: ${RELEASE_MODE:-demo}
+      ALLOWED_USER_IDS: ${ALLOWED_USER_IDS:-}
+      REQUESTS_PER_MINUTE: ${REQUESTS_PER_MINUTE:-60}
+      AI_PER_USER_MINUTE: ${AI_PER_USER_MINUTE:-6}
+      AI_GLOBAL_MINUTE: ${AI_GLOBAL_MINUTE:-12}
+      AI_DAILY_LIMIT: ${AI_DAILY_LIMIT:-100}
+      AI_CONCURRENT: ${AI_CONCURRENT:-2}
+      AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-120}
+      MAX_QUERY_CHARS: ${MAX_QUERY_CHARS:-2000}
+      AI_MAX_OUTPUT_TOKENS: ${AI_MAX_OUTPUT_TOKENS:-2048}
+      AI_GRAPH_STEPS: ${AI_GRAPH_STEPS:-16}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-2}
+      EMBEDDING_THREADS: ${EMBEDDING_THREADS:-2}
+      HF_HUB_OFFLINE: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      HF_HUB_DISABLE_SYMLINKS: "1"
+      DENSE_MODEL_NAME: BAAI/bge-small-en-v1.5
+      SPARSE_MODEL_NAME: Qdrant/bm25
+      QDRANT_INFERENCE_CUDA: "false"
+      QDRANT_CORPUS_COLLECTION_NAME: legal_docs_full_v1
+      QDRANT_ACTS_COLLECTION_NAME: legal_acts_full_v1
+      QDRANT_CORPUS_DENSE_VECTOR: dense
+    depends_on:
+      postgres: {condition: service_healthy}
+      qdrant: {condition: service_healthy}
+    volumes:
+      - models:/models:ro
+    networks: [proxy, sql, vectors]
+    mem_limit: 3g
+    cpus: 1.75
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/ready',timeout=6)"]
+      interval: 20s
+      timeout: 8s
+      retries: 4
+      start_period: 90s
+
+  edge:
+    <<: *service
+    build:
+      context: ./frontend
+      target: static
+      args:
+        NODE_IMAGE: node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
+        CADDY_IMAGE: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+        VITE_API_URL: ""
+        VITE_RELEASE_MODE: ${RELEASE_MODE:-demo}
+        VITE_SUPABASE_URL: ${SUPABASE_URL}
+        SUPABASE_PUBLISHABLE: ${SUPABASE_PUBLISHABLE:?Browser publishable value required}
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    depends_on:
+      backend: {condition: service_healthy}
+    environment:
+      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN}
+      SUPABASE_URL: ${SUPABASE_URL}
+    volumes:
+      - ./deploy/caddy:/etc/caddy:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [proxy]
+    ports:
+      - "${EDGE_BIND_IP:-127.0.0.1}:80:80"
+      - "${EDGE_BIND_IP:-127.0.0.1}:443:443"
+    cpus: 0.5
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/health"]
+      interval: 15s
+      timeout: 4s
+      retries: 4
+
+volumes:
+  pgdata:
+  vectors:
+  models:
+  caddy_data:
+  caddy_config:
+
+networks:
+  proxy:
+  sql: {internal: true}
+  vectors: {internal: true}
